@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>우리는 구구단 마스터!</title>
+    <title>신나는 구구단 마스터!</title>
     <!-- Tailwind CSS 로드 -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Tone.js 로드 (외부 파일 없이 효과음 생성) -->
@@ -68,9 +68,23 @@
                     🔥 <span id="comboDisplay">0</span>연속!
                 </div>
             </div>
-            <button id="soundToggle" class="bg-sky-600 hover:bg-sky-700 p-2 rounded-full transition" title="소리 켜기/끄기">
-                🔊
-            </button>
+            <div class="flex items-center space-x-2">
+                <!-- 모드 전환 버튼 -->
+                <button id="modeToggle" class="bg-amber-400 hover:bg-amber-500 text-amber-950 px-3 py-1 rounded-full text-sm font-bold transition shadow-sm" title="모드 전환">
+                    ⏱️ 60초 도전
+                </button>
+                <button id="soundToggle" class="bg-sky-600 hover:bg-sky-700 p-2 rounded-full transition" title="소리 켜기/끄기">
+                    🔊
+                </button>
+            </div>
+        </div>
+
+        <!-- 제한 시간 바 (타임어택 모드에서만 표시) -->
+        <div id="timerContainer" class="hidden bg-sky-100 px-4 py-2 border-b border-sky-200 flex items-center space-x-3">
+            <span id="timerText" class="text-sky-700 font-bold text-lg min-w-[3.2rem]">60초</span>
+            <div class="flex-grow bg-white rounded-full h-3.5 overflow-hidden border border-sky-200 shadow-inner">
+                <div id="timerBar" class="bg-emerald-400 h-full transition-all duration-1000 ease-linear" style="width: 100%;"></div>
+            </div>
         </div>
 
         <!-- 단 선택 영역 (바로 누를 수 있는 단순한 필터) -->
@@ -111,6 +125,26 @@
                 정답을 콕! 눌러보세요.
             </div>
         </div>
+
+        <!-- 타임어택 결과 모달 -->
+        <div id="resultModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div class="bg-white rounded-3xl border-4 border-amber-300 shadow-2xl p-6 w-full max-w-xs text-center animate-pop">
+                <div class="text-5xl mb-2">⏰</div>
+                <h2 class="text-3xl text-slate-800 font-bold mb-4">시간 종료!</h2>
+                <div class="bg-amber-50 rounded-2xl p-4 mb-5 border-2 border-amber-200 space-y-2 text-lg text-slate-700">
+                    <div>최종 점수: <span id="finalScore" class="text-sky-600 font-bold text-2xl">0</span>점</div>
+                    <div>맞힌 문제: <span id="finalCorrect" class="text-emerald-600 font-bold text-xl">0</span>개</div>
+                </div>
+                <div class="flex flex-col space-y-2">
+                    <button id="retryBtn" class="game-btn bg-sky-500 hover:bg-sky-600 text-white text-xl py-3 rounded-2xl font-bold">
+                        🔄 다시 도전하기
+                    </button>
+                    <button id="backToPracticeBtn" class="game-btn bg-slate-200 hover:bg-slate-300 text-slate-700 text-lg py-2.5 rounded-2xl font-bold">
+                        연습 모드로 돌아가기
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -122,15 +156,23 @@
             correctAnswer: 6,
             score: 0,
             combo: 0,
+            correctCount: 0,
             isProcessing: false, // 정답 체크 후 다음 문제로 넘어가는 중인지 확인
-            soundEnabled: true
+            soundEnabled: true,
+            mode: 'practice', // 'practice' 또는 'timed'
+            timeLeft: 60,
+            timerId: null
         };
 
         // DOM 요소 참조
         const scoreDisplay = document.getElementById('scoreDisplay');
         const comboDisplay = document.getElementById('comboDisplay');
         const comboBadge = document.getElementById('comboBadge');
+        const modeToggle = document.getElementById('modeToggle');
         const soundToggle = document.getElementById('soundToggle');
+        const timerContainer = document.getElementById('timerContainer');
+        const timerText = document.getElementById('timerText');
+        const timerBar = document.getElementById('timerBar');
         const danSelector = document.getElementById('danSelector');
         const danLabel = document.getElementById('danLabel');
         const numAEl = document.getElementById('numA');
@@ -140,39 +182,11 @@
         const feedbackOverlay = document.getElementById('feedbackOverlay');
         const choiceButtons = document.querySelectorAll('.choice-btn');
         const messageBox = document.getElementById('messageBox');
-
-        // 칭찬 메시지 모음
-        const praiseMessages = [
-            "우와! 정말 잘했어요! 🎉",
-            "천재인가요? 정답이에요! ✨",
-            "최고예요! 짝짝짝! 👏",
-            "빠르고 정확해요! 🚀",
-            "멋져요! 계속 가볼까요? 💪"
-        ];
-
-        // 오디오 신디사이저 설정 (Tone.js)
-        let synth = null;
-        function initAudio() {
-            if (!synth && typeof Tone !== 'undefined') {
-                synth = new Tone.PolySynth(Tone.Synth).toDestination();
-            }
-        }
-
-        function playSound(type) {
-            if (!state.soundEnabled) return;
-            try {
-                initAudio();
-                if (Tone.context.state !== 'running') {
-                    Tone.context.resume();
-                }
-                const now = Tone.now();
-                if (type === 'correct') {
-                    // 밝은 딩동댕 화음
-                    synth.triggerAttackRelease("C5", "8n", now);
-                    synth.triggerAttackRelease("E5", "8n", now + 0.1);
-                    synth.triggerAttackRelease("G5", "4n", now + 0.2);
-                } else if (type === 'wrong') {
-                    // 부드러운 오답 소리
+        const resultModal = document.getElementById('resultModal');
+        const finalScore = document.getElementById('finalScore');
+        const finalCorrect = document.getElementById('finalCorrect');
+        const retryBtn = document.getElementById('retryBtn');
+        const backToPracticeBtn = document.getElementById('backToPracticeBtn');
                     synth.triggerAttackRelease("E3", "8n", now);
                     synth.triggerAttackRelease("Eb3", "4n", now + 0.12);
                 }
@@ -186,6 +200,85 @@
             state.soundEnabled = !state.soundEnabled;
             soundToggle.textContent = state.soundEnabled ? '🔊' : '🔇';
         });
+
+        // 제한 시간 타이머 시작/정지
+        function stopTimer() {
+            if (state.timerId) {
+                clearInterval(state.timerId);
+                state.timerId = null;
+            }
+        }
+
+        function updateTimerUI() {
+            timerText.textContent = `${state.timeLeft}초`;
+            const pct = (state.timeLeft / 60) * 100;
+            timerBar.style.width = `${pct}%`;
+
+            if (state.timeLeft <= 10) {
+                timerText.className = 'text-rose-600 font-bold text-lg min-w-[3.2rem] animate-pulse';
+                timerBar.className = 'bg-rose-500 h-full transition-all duration-1000 ease-linear';
+            } else if (state.timeLeft <= 25) {
+                timerText.className = 'text-amber-600 font-bold text-lg min-w-[3.2rem]';
+                timerBar.className = 'bg-amber-400 h-full transition-all duration-1000 ease-linear';
+            } else {
+                timerText.className = 'text-sky-700 font-bold text-lg min-w-[3.2rem]';
+                timerBar.className = 'bg-emerald-400 h-full transition-all duration-1000 ease-linear';
+            }
+        }
+
+        function startTimedMode() {
+            stopTimer();
+            state.mode = 'timed';
+            state.score = 0;
+            state.combo = 0;
+            state.correctCount = 0;
+            state.timeLeft = 60;
+
+            scoreDisplay.textContent = state.score;
+            comboBadge.classList.add('hidden');
+            modeToggle.textContent = '📖 연습 모드';
+            modeToggle.className = 'bg-emerald-400 hover:bg-emerald-500 text-emerald-950 px-3 py-1 rounded-full text-sm font-bold transition shadow-sm';
+            timerContainer.classList.remove('hidden');
+            resultModal.classList.add('hidden');
+
+            updateTimerUI();
+            generateQuestion();
+
+            state.timerId = setInterval(() => {
+                state.timeLeft -= 1;
+                updateTimerUI();
+
+                if (state.timeLeft <= 0) {
+                    stopTimer();
+                    state.isProcessing = true;
+                    choiceButtons.forEach(btn => btn.disabled = true);
+                    finalScore.textContent = state.score;
+                    finalCorrect.textContent = state.correctCount;
+                    resultModal.classList.remove('hidden');
+                }
+            }, 1000);
+        }
+
+        function startPracticeMode() {
+            stopTimer();
+            state.mode = 'practice';
+            modeToggle.textContent = '⏱️ 60초 도전';
+            modeToggle.className = 'bg-amber-400 hover:bg-amber-500 text-amber-950 px-3 py-1 rounded-full text-sm font-bold transition shadow-sm';
+            timerContainer.classList.add('hidden');
+            resultModal.classList.add('hidden');
+            generateQuestion();
+        }
+
+        modeToggle.addEventListener('click', () => {
+            if (state.mode === 'practice') {
+                startTimedMode();
+            } else {
+                startPracticeMode();
+            }
+        });
+
+        retryBtn.addEventListener('click', startTimedMode);
+        backToPracticeBtn.addEventListener('click', startPracticeMode);
 
         // 단 선택 버튼 생성
         function createDanButtons() {
@@ -298,6 +391,7 @@
                 playSound('correct');
                 state.score += 10;
                 state.combo += 1;
+                state.correctCount += 1;
 
                 scoreDisplay.textContent = state.score;
                 comboDisplay.textContent = state.combo;
@@ -322,6 +416,7 @@
 
                 // 0.85초 후 자동으로 다음 문제 출제 (빠른 피드)
                 setTimeout(() => {
+                    if (state.mode === 'timed' && state.timeLeft <= 0) return;
                     messageBox.textContent = '정답을 콕! 눌러보세요.';
                     messageBox.className = 'mt-6 h-8 text-xl text-slate-600 text-center font-medium';
                     generateQuestion();
@@ -355,6 +450,7 @@
 
                 // 정답을 잠깐 확인한 후 1.4초 뒤 다음 문제로 자동 이동
                 setTimeout(() => {
+                    if (state.mode === 'timed' && state.timeLeft <= 0) return;
                     messageBox.textContent = '다시 도전해 볼까요?';
                     messageBox.className = 'mt-6 h-8 text-xl text-slate-600 text-center font-medium';
                     generateQuestion();
