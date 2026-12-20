@@ -187,6 +187,37 @@
         const finalCorrect = document.getElementById('finalCorrect');
         const retryBtn = document.getElementById('retryBtn');
         const backToPracticeBtn = document.getElementById('backToPracticeBtn');
+
+        // 칭찬 메시지 목록
+        const praiseMessages = [
+            '참 잘했어요! 👏',
+            '대단해요! 🎉',
+            '최고예요! ⭐',
+            '정답이에요! 👍',
+            '구구단 박사님이네요! 🎓',
+            '우와, 정말 빨라요! ⚡'
+        ];
+
+        // Tone.js 신디사이저 (효과음 생성용)
+        let synth = null;
+        function playSound(type) {
+            if (!state.soundEnabled) return;
+            try {
+                if (typeof Tone === 'undefined') return;
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                if (!synth) {
+                    synth = new Tone.Synth().toDestination();
+                }
+                const now = Tone.now();
+                if (type === 'correct') {
+                    // 딩동댕! (밝은 도-미-솔)
+                    synth.triggerAttackRelease("C5", "16n", now);
+                    synth.triggerAttackRelease("E5", "16n", now + 0.08);
+                    synth.triggerAttackRelease("G5", "8n", now + 0.16);
+                } else {
+                    // 땡! (낮은 불협화음)
                     synth.triggerAttackRelease("E3", "8n", now);
                     synth.triggerAttackRelease("Eb3", "4n", now + 0.12);
                 }
